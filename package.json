@@ -19,7 +19,10 @@
     "prompt-engineering",
     "github-copilot",
     "agentipro",
-    "developer-tools"
+    "developer-tools",
+    "audit",
+    "monorepo",
+    "developer-productivity"
   ],
   "repository": {
     "type": "git",

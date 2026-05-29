@@ -11,7 +11,61 @@ const MAX_DEPTH = 5;
 const MAX_READ_CHARS = 2000;
 const IGNORED_PATHS = ['node_modules', '.git', '.git/dist'];
 const DEFAULT_PROVIDER = 'openai';
+const REQUIRED_SECTIONS = [
+  'Project Overview',
+  'Architecture',
+  'Development Setup',
+  'Code Style & Conventions',
+  'Key Files',
+  'Testing',
+  'Agent Instructions',
+  'Out of Scope'
+];
 const FOOTER = `\nGenerated with [agents-md-generator](https://github.com/Pnda90/agents-md-generator) — part of the [AgentiPRO](https://github.com/Pnda90/AgentiPRO) ecosystem.`;
+
+function parseArgs(args) {
+  const flags = new Set();
+  const positional = [];
+  for (const arg of args) {
+    if (arg.startsWith('--')) {
+      flags.add(arg);
+    } else {
+      positional.push(arg);
+    }
+  }
+  return { flags, positional };
+}
+
+function showHelp() {
+  console.log(`agents-md-generator
+
+Usage:
+  node index.js [path]            Generate AGENTS.md in the target folder
+  node index.js [path] --audit    Audit existing AGENTS.md file
+  node index.js [path] --update   Update existing AGENTS.md with repository changes
+  node index.js --help            Show this help message
+
+Environment variables:
+  OPENAI_API_KEY     API key for OpenAI GPT-4o provider
+  ANTHROPIC_API_KEY  API key for Anthropic Claude provider
+  AGENTS_PROVIDER    openai or anthropic (default: openai)
+
+Examples:
+  node index.js .
+  node index.js . --audit
+  node index.js . --update
+  AGENTS_PROVIDER=anthropic ANTHROPIC_API_KEY=xxx node index.js .
+`);
+}
+
+async function pathExists(filePath) {
+  try {
+    await fs.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 async function scanRepo(rootPath, depth = 0, files = [], visited = new Set()) {
   if (depth > MAX_DEPTH || files.length >= MAX_FILES) {
@@ -22,15 +76,14 @@ async function scanRepo(rootPath, depth = 0, files = [], visited = new Set()) {
   try {
     entries = await fs.readdir(rootPath, { withFileTypes: true });
   } catch (err) {
-    console.error('❌ Errore durante la scansione della cartella:', rootPath);
+    console.error('❌ Error scanning folder:', rootPath);
     throw err;
   }
 
   for (const entry of entries) {
     if (files.length >= MAX_FILES) break;
 
-    const entryName = entry.name;
-    const entryPath = path.join(rootPath, entryName);
+    const entryPath = path.join(rootPath, entry.name);
     const normalized = path.relative(process.cwd(), entryPath).split(path.sep).join('/');
 
     if (IGNORED_PATHS.some(ignore => normalized === ignore || normalized.startsWith(`${ignore}/`) || normalized.includes(`${ignore}/`))) {
@@ -44,7 +97,7 @@ async function scanRepo(rootPath, depth = 0, files = [], visited = new Set()) {
       continue;
     }
 
-    const ext = path.extname(entryName).toLowerCase();
+    const ext = path.extname(entry.name).toLowerCase();
     if (!SUPPORTED_EXTENSIONS.has(ext)) continue;
 
     files.push(entryPath);
@@ -60,25 +113,25 @@ async function buildProjectSnapshot(rootPath, filePaths) {
     if (snapshot.length >= MAX_FILES) break;
     try {
       const raw = await fs.readFile(filePath, 'utf8');
-      const content = raw.slice(0, MAX_READ_CHARS);
       snapshot.push({
         relativePath: path.relative(rootPath, filePath).split(path.sep).join('/'),
         extension: path.extname(filePath),
-        content,
+        content: raw.slice(0, MAX_READ_CHARS)
       });
     } catch (err) {
-      console.warn(`⚠️ Non posso leggere il file ${filePath}: ${err.message}`);
+      console.warn(`⚠️ Cannot read file ${filePath}: ${err.message}`);
     }
   }
 
   return snapshot;
 }
 
-function buildPrompt(projectName, snapshot) {
+function buildPrompt(projectName, snapshot, monorepoNote) {
   const fileSummaries = snapshot.map((file, index) => {
     return `---\nFile #${index + 1}: ${file.relativePath}\nExtension: ${file.extension}\nContent Preview:\n${file.content}\n`;
   }).join('\n');
 
+  const note = monorepoNote ? `\n${monorepoNote}\n` : '';
   return `You are a professional AI assistant that generates a complete AGENTS.md for a GitHub repository.
 
 Project name: ${projectName}
@@ -94,7 +147,7 @@ Use the project snapshot below to produce a markdown file with these mandatory s
 8. Out of Scope (what agents must not touch)
 
 Your response must be a ready-to-use AGENTS.md file. Do not include analysis, notes, or extra sections outside the required structure.
-
+${note}
 Project snapshot:
 ${fileSummaries}
 
@@ -103,118 +156,267 @@ ${FOOTER}
 `;
 }
 
-async function callOpenAI(prompt, apiKey) {
-  const url = 'https://api.openai.com/v1/chat/completions';
-  const body = {
-    model: 'gpt-4o',
-    messages: [
-      { role: 'system', content: 'You are an expert technical writer for developer documentation.' },
-      { role: 'user', content: prompt }
-    ],
-    temperature: 0.2,
-    max_tokens: 2000
-  };
+function buildUpdatePrompt(projectName, snapshot, existingContent, monorepoNote) {
+  const fileSummaries = snapshot.map((file, index) => {
+    return `---\nFile #${index + 1}: ${file.relativePath}\nExtension: ${file.extension}\nContent Preview:\n${file.content}\n`;
+  }).join('\n');
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify(body)
-  });
+  const note = monorepoNote ? `\n${monorepoNote}\n` : '';
+  return `You are a professional AI assistant that updates an existing AGENTS.md file for a GitHub repository.
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`OpenAI API error: ${response.status} ${errorText}`);
-  }
+Project name: ${projectName}
 
-  const data = await response.json();
-  const message = data.choices?.[0]?.message?.content;
-  if (!message) {
-    throw new Error('OpenAI returned no content');
-  }
+Existing AGENTS.md content:
+${existingContent}
 
-  return message.trim();
+Use the project snapshot below to update the existing AGENTS.md. Keep the structure and tone coherent. Complete sections that are incomplete, correct outdated descriptions, and do not invent features that are not supported by the codebase. Maintain the mandatory sections and preserve the footer.
+${note}
+Project snapshot:
+${fileSummaries}
+
+The final response must be a ready-to-use AGENTS.md document and must include the required eight sections.
+
+Remember to append the footer exactly as follows:
+${FOOTER}
+`;
 }
 
-async function callAnthropic(prompt, apiKey) {
-  const url = 'https://api.anthropic.com/v1/complete';
-  const body = {
-    model: 'claude-3-5-sonnet-20241022',
-    prompt: `\nHuman: ${prompt}\nAssistant:`,
-    max_tokens_to_sample: 2000,
-    temperature: 0.2,
-    stop_sequences: ['\nHuman:']
-  };
+function buildValidationReport(output) {
+  const trimmed = output.trim();
+  const issues = [];
+  const warnings = [];
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify(body)
+  if (!trimmed) {
+    issues.push('Output is empty');
+  }
+
+  if (!/#\s*AGENTS\.md/i.test(output)) {
+    issues.push('Missing AGENTS.md title');
+  }
+
+  const foundSections = REQUIRED_SECTIONS.filter(section => {
+    const regex = new RegExp(`^#{1,3}\\s*${section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'im');
+    return regex.test(output);
   });
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Anthropic API error: ${response.status} ${errorText}`);
+  if (foundSections.length < 6) {
+    issues.push(`Only ${foundSections.length} of ${REQUIRED_SECTIONS.length} required sections found`);
   }
 
-  const data = await response.json();
-  const completion = data.completion;
-  if (!completion) {
-    throw new Error('Anthropic returned no completion');
+  if (trimmed.length < 400) {
+    warnings.push('Output is short (< 400 characters)');
   }
 
-  return completion.trim();
+  return { valid: issues.length === 0, issues, warnings, foundSections };
+}
+
+async function saveDraft(rootPath, content) {
+  const draftPath = path.join(rootPath, 'AGENTS.draft.md');
+  await fs.writeFile(draftPath, `${content.trim()}\n`, 'utf8');
+  console.warn('⚠️ Model output did not pass validation. Saved draft to AGENTS.draft.md');
+}
+
+async function detectMonorepoHints(rootPath) {
+  const hints = [];
+  const candidates = ['packages', 'apps', 'services', 'libs'];
+  for (const candidate of candidates) {
+    if (await pathExists(path.join(rootPath, candidate))) {
+      hints.push(candidate);
+    }
+  }
+
+  const packageJsonPath = path.join(rootPath, 'package.json');
+  if (await pathExists(packageJsonPath)) {
+    try {
+      const raw = await fs.readFile(packageJsonPath, 'utf8');
+      const pkg = JSON.parse(raw);
+      if (pkg.workspaces) {
+        hints.push('workspaces');
+      }
+    } catch {
+      // ignore parse errors
+    }
+  }
+
+  return hints;
+}
+
+function buildMonorepoNote(hints) {
+  if (!hints || hints.length === 0) {
+    return '';
+  }
+  return 'This repository may be a monorepo. If appropriate, recommend nested AGENTS.md files for subprojects instead of overloading the root file.';
+}
+
+async function auditMode(targetPath) {
+  const agentsPath = path.join(targetPath, 'AGENTS.md');
+  if (!(await pathExists(agentsPath))) {
+    console.log('ℹ️ AGENTS.md not found. Run default generate mode first.');
+    return 0;
+  }
+
+  let content;
+  try {
+    content = await fs.readFile(agentsPath, 'utf8');
+  } catch (err) {
+    console.error('❌ Cannot read AGENTS.md:', err.message);
+    return 1;
+  }
+
+  const present = REQUIRED_SECTIONS.map(section => {
+    const regex = new RegExp(`^#{1,3}\\s*${section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'im');
+    return { section, found: regex.test(content) };
+  });
+
+  const found = present.filter(item => item.found).map(item => item.section);
+  const missing = present.filter(item => !item.found).map(item => item.section);
+
+  console.log('AGENTS.md audit report');
+  console.log('----------------------');
+  console.log(`Sections present: ${found.length}/${REQUIRED_SECTIONS.length}`);
+  found.forEach(section => console.log(`  ✅ ${section}`));
+  missing.forEach(section => console.log(`  ❌ ${section}`));
+
+  const warnings = [];
+  if (content.trim().length < 400) {
+    warnings.push('AGENTS.md is shorter than 400 characters.');
+  }
+
+  const hasBuildOrTest = /\b(npm run test|npm test|yarn test|pnpm test|npm run build|npm build|yarn build|pnpm build)\b/i.test(content);
+  if (!hasBuildOrTest) {
+    warnings.push('No test/build command was detected in AGENTS.md.');
+  }
+
+  const monorepoHints = await detectMonorepoHints(targetPath);
+  if (monorepoHints.length > 0) {
+    warnings.push('Monorepo detected: consider nested AGENTS.md files for subprojects.');
+  }
+
+  if (warnings.length > 0) {
+    console.log('\nWarnings:');
+    warnings.forEach(warning => console.log(`  ⚠️ ${warning}`));
+  }
+
+  return 0;
+}
+
+async function generateMode(targetPath, provider) {
+  const projectName = path.basename(targetPath);
+  const filePaths = await scanRepo(targetPath);
+  if (filePaths.length === 0) {
+    console.error('❌ No valid files found in the repository. Check the path and supported extensions.');
+    process.exit(1);
+  }
+
+  const snapshot = await buildProjectSnapshot(targetPath, filePaths.slice(0, MAX_FILES));
+  const monorepoNote = buildMonorepoNote(await detectMonorepoHints(targetPath));
+  const prompt = buildPrompt(projectName, snapshot, monorepoNote);
+
+  const result = await callProvider(prompt, provider);
+  const validation = buildValidationReport(result);
+  if (!validation.valid) {
+    await saveDraft(targetPath, result);
+    return 0;
+  }
+
+  const outputPath = path.join(targetPath, 'AGENTS.md');
+  await fs.writeFile(outputPath, `${result.trim()}\n`, 'utf8');
+  console.log(`✅ AGENTS.md generated successfully at ${outputPath}`);
+  return 0;
+}
+
+async function updateMode(targetPath, provider) {
+  const agentsPath = path.join(targetPath, 'AGENTS.md');
+  if (!(await pathExists(agentsPath))) {
+    console.log('ℹ️ No AGENTS.md found. Run the default generate mode first.');
+    return 0;
+  }
+
+  let existingContent;
+  try {
+    existingContent = await fs.readFile(agentsPath, 'utf8');
+  } catch (err) {
+    console.error('❌ Cannot read AGENTS.md:', err.message);
+    return 1;
+  }
+
+  const projectName = path.basename(targetPath);
+  const filePaths = await scanRepo(targetPath);
+  if (filePaths.length === 0) {
+    console.error('❌ No valid files found in the repository. Check the path and supported extensions.');
+    process.exit(1);
+  }
+
+  const snapshot = await buildProjectSnapshot(targetPath, filePaths.slice(0, MAX_FILES));
+  const monorepoNote = buildMonorepoNote(await detectMonorepoHints(targetPath));
+  const prompt = buildUpdatePrompt(projectName, snapshot, existingContent, monorepoNote);
+
+  const result = await callProvider(prompt, provider);
+  const validation = buildValidationReport(result);
+  if (!validation.valid) {
+    await saveDraft(targetPath, result);
+    return 0;
+  }
+
+  if (result.trim() === existingContent.trim()) {
+    console.log('✅ AGENTS.md already up to date');
+    return 0;
+  }
+
+  await fs.writeFile(agentsPath, `${result.trim()}\n`, 'utf8');
+  console.log('✅ AGENTS.md updated');
+  return 0;
+}
+
+async function callProvider(prompt, provider) {
+  if (provider === 'anthropic') {
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) {
+      console.error('❌ Missing ANTHROPIC_API_KEY.');
+      process.exit(1);
+    }
+    console.log('ℹ️ Calling Anthropic API...');
+    return callAnthropic(prompt, apiKey);
+  }
+
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    console.error('❌ Missing OPENAI_API_KEY.');
+    process.exit(1);
+  }
+  console.log('ℹ️ Calling OpenAI API...');
+  return callOpenAI(prompt, apiKey);
 }
 
 async function main() {
   try {
-    const targetPath = process.argv[2] ? path.resolve(process.argv[2]) : process.cwd();
+    const { flags, positional } = parseArgs(process.argv.slice(2));
+    if (flags.has('--help')) {
+      showHelp();
+      return;
+    }
+
+    const targetPath = positional[0] ? path.resolve(positional[0]) : process.cwd();
     const provider = (process.env.AGENTS_PROVIDER || DEFAULT_PROVIDER).toLowerCase();
 
-    console.log(`ℹ️ Scansione repository: ${targetPath}`);
-    console.log(`ℹ️ Provider selezionato: ${provider}`);
-
-    const projectName = path.basename(targetPath);
-    const filePaths = await scanRepo(targetPath);
-    if (filePaths.length === 0) {
-      console.error('❌ Nessun file valido trovato nel repository. Controlla il percorso e le estensioni supportate.');
+    if (flags.has('--audit') && flags.has('--update')) {
+      console.error('❌ Only one mode can be used at the same time.');
       process.exit(1);
     }
 
-    console.log(`ℹ️ File trovati: ${filePaths.length}`);
-
-    const snapshot = await buildProjectSnapshot(targetPath, filePaths.slice(0, MAX_FILES));
-    const prompt = buildPrompt(projectName, snapshot);
-    let result;
-
-    if (provider === 'anthropic') {
-      const apiKey = process.env.ANTHROPIC_API_KEY;
-      if (!apiKey) {
-        console.error('❌ Variabile ANTHROPIC_API_KEY mancante.');
-        process.exit(1);
-      }
-      console.log('ℹ️ Chiamata ad Anthropic API...');
-      result = await callAnthropic(prompt, apiKey);
-    } else {
-      const apiKey = process.env.OPENAI_API_KEY;
-      if (!apiKey) {
-        console.error('❌ Variabile OPENAI_API_KEY mancante.');
-        process.exit(1);
-      }
-      console.log('ℹ️ Chiamata ad OpenAI API...');
-      result = await callOpenAI(prompt, apiKey);
+    if (flags.has('--audit')) {
+      await auditMode(targetPath);
+      return;
     }
 
-    const outputPath = path.join(targetPath, 'AGENTS.md');
-    await fs.writeFile(outputPath, `${result.trim()}\n`, 'utf8');
-    console.log(`✅ AGENTS.md generato con successo in: ${outputPath}`);
+    if (flags.has('--update')) {
+      await updateMode(targetPath, provider);
+      return;
+    }
+
+    await generateMode(targetPath, provider);
   } catch (error) {
-    console.error('❌ Errore durante l’esecuzione:', error.message || error);
+    console.error('❌ Execution error:', error.message || error);
     process.exit(1);
   }
 }

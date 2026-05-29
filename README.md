@@ -15,8 +15,10 @@
 Non è necessario installare pacchetti aggiuntivi. Esegui il tool direttamente con `npx` o con Node.js:
 
 ```bash
-npx agents-md-generator
-OPENAI_API_KEY=sk-test node index.js .
+npx agents-md-generator .
+node index.js .
+node index.js . --audit
+node index.js . --update
 ```
 
 ### Esempio OpenAI
@@ -43,6 +45,14 @@ npx agents-md-generator .
 | `ANTHROPIC_API_KEY` | API key per il provider Anthropic Claude |
 | `AGENTS_PROVIDER` | `openai` o `anthropic` (default: `openai`) |
 
+## Modes
+
+| Mode | Description |
+| --- | --- |
+| generate | Scan repository and generate a new `AGENTS.md`. |
+| audit | Analyze an existing `AGENTS.md` and report missing sections and warnings. |
+| update | Update an existing `AGENTS.md` to reflect repository changes. |
+
 ## Come funziona
 
 1. Scansiona il repository in modo ricorsivo (max 60 file, profondità 5, ignora `node_modules`, `.git`, `.git/dist`).
@@ -57,6 +67,15 @@ npx agents-md-generator .
 | Progetto | Descrizione |
 | --- | --- |
 | [AgentiPRO](https://github.com/Pnda90/AgentiPRO) | Hub dell'ecosistema per strumenti e workflow con agenti AI. |
+
+## Monorepo support
+
+Il tool rileva automaticamente alcuni segnali di monorepo come cartelle `packages/`, `apps/`, `services/`, `libs/` o `workspaces` in `package.json`.
+In questi casi il tool suggerisce la creazione di `AGENTS.md` annidati per sotto-progetti invece di sovraccaricare un unico file di root.
+
+## Validation & draft mode
+
+Prima di sovrascrivere `AGENTS.md`, il tool verifica l'output dell'LLM. Se il risultato non supera la validazione minima, viene salvato in `AGENTS.draft.md` e `AGENTS.md` rimane invariato.
 
 ## Workflow GitHub di esempio
 
