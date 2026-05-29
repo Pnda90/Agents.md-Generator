@@ -58,6 +58,19 @@ npx agents-md-generator .
 | --- | --- |
 | [AgentiPRO](https://github.com/Pnda90/AgentiPRO) | Hub dell'ecosistema per strumenti e workflow con agenti AI. |
 
+## Workflow GitHub di esempio
+
+Nel repository è fornito un workflow di esempio in `.github/workflows/generate-agents-md.yml`.
+Questo workflow è intenzionalmente configurato per esecuzione manuale (`workflow_dispatch`) e non viene eseguito automaticamente nel repo principale.
+
+Per usarlo nel tuo repository:
+
+- copia il file nel tuo progetto
+- crea il secret `OPENAI_API_KEY` nelle impostazioni di GitHub
+- imposta `AGENTS_PROVIDER=openai` o `anthropic` a seconda del provider
+
+Questa configurazione aiuta a evitare loop di commit automatici e mantiene l'automazione sotto controllo.
+
 ## Roadmap
 
 - [ ] Supporto provider Google Gemini

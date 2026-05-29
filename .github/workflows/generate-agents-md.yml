@@ -1,9 +1,11 @@
+# Questo workflow è un ESEMPIO per chi usa agents-md-generator.
+# Copialo nel tuo repo e aggiungi OPENAI_API_KEY nei tuoi GitHub Secrets.
+# Nel repo principale è disabilitato intenzionalmente.
+
 name: Generate AGENTS.md
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:  # solo manuale, non automatico
 
 jobs:
   generate:
