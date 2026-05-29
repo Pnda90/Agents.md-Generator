@@ -1,0 +1,59 @@
+name: Generate AGENTS.md
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Create minimal package-lock
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only
+          fi
+
+      - name: Cache npm
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      - name: Install dependencies
+        run: |
+          npm install
+
+      - name: Generate AGENTS.md
+        env:
+          AGENTS_PROVIDER: openai
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          node index.js .
+
+      - name: Check for AGENTS.md changes
+        run: |
+          if git diff --quiet -- AGENTS.md; then
+            echo "No changes detected in AGENTS.md, skipping commit.";
+            exit 0;
+          fi
+
+      - name: Commit updated AGENTS.md
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add AGENTS.md
+          git commit -m "chore: update AGENTS.md [skip ci]"
+          git push origin HEAD:main

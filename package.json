@@ -1,0 +1,28 @@
+{
+  "name": "agents-md-generator",
+  "version": "1.0.0",
+  "description": "Generate a professional AGENTS.md for a repository using OpenAI or Anthropic APIs.",
+  "bin": {
+    "agents-md-generator": "./index.js"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "agents-md",
+    "copilot",
+    "cursor",
+    "claude-code",
+    "ai",
+    "llm",
+    "prompt-engineering",
+    "github-copilot",
+    "agentipro",
+    "developer-tools"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Pnda90/agents-md-generator"
+  }
+}
