@@ -1,4 +1,4 @@
-# agents-md-generator
+# Agents.md Generator
 
 [![npm version](https://img.shields.io/npm/v/agents-md-generator?style=for-the-badge)](https://www.npmjs.com/package/agents-md-generator)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=for-the-badge)](LICENSE)
