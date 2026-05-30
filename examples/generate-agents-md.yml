@@ -1,0 +1,71 @@
+# Example GitHub Actions workflow for agents-md-generator.
+# Copy this file into YOUR repo at .github/workflows/generate-agents-md.yml
+# and add OPENAI_API_KEY (or ANTHROPIC_API_KEY) to your GitHub Secrets.
+#
+# This file lives in examples/ intentionally so that it does NOT run
+# inside the agents-md-generator repository itself.
+
+name: Generate AGENTS.md
+
+on:
+  workflow_dispatch:  # manual trigger only
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify API key is configured
+        env:
+          AGENTS_PROVIDER: ${{ vars.AGENTS_PROVIDER || 'openai' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ "$AGENTS_PROVIDER" = "anthropic" ]; then
+            if [ -z "$ANTHROPIC_API_KEY" ]; then
+              echo "::error::Missing secret ANTHROPIC_API_KEY. Go to Settings → Secrets and variables → Actions and add it."
+              exit 1
+            fi
+          else
+            if [ -z "$OPENAI_API_KEY" ]; then
+              echo "::error::Missing secret OPENAI_API_KEY. Go to Settings → Secrets and variables → Actions and add it."
+              exit 1
+            fi
+          fi
+          echo "✅ API key detected for provider: $AGENTS_PROVIDER"
+
+      - name: Install agents-md-generator
+        run: npm install agents-md-generator
+
+      - name: Generate AGENTS.md
+        env:
+          AGENTS_PROVIDER: ${{ vars.AGENTS_PROVIDER || 'openai' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: npx agents-md-generator .
+
+      - name: Check for AGENTS.md changes
+        id: diff
+        run: |
+          if git diff --quiet -- AGENTS.md; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit updated AGENTS.md
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add AGENTS.md
+          git commit -m "chore: update AGENTS.md [skip ci]"
+          git push origin HEAD:main

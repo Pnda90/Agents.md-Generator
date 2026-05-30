@@ -79,22 +79,28 @@ Prima di sovrascrivere `AGENTS.md`, il tool verifica l'output dell'LLM. Se il ri
 
 ## Workflow GitHub di esempio
 
-Nel repository è fornito un workflow di esempio in `.github/workflows/generate-agents-md.yml`.
-Questo workflow è intenzionalmente configurato per esecuzione manuale (`workflow_dispatch`) e non viene eseguito automaticamente nel repo principale.
+Nella cartella `examples/` è fornito un workflow GitHub Actions pronto all'uso.
+Il file **non** si trova in `.github/workflows/` di proposito, così non viene eseguito nel repo del tool stesso.
 
 Per usarlo nel tuo repository:
 
-- copia il file nel tuo progetto
-- crea il secret `OPENAI_API_KEY` nelle impostazioni di GitHub
-- imposta `AGENTS_PROVIDER=openai` o `anthropic` a seconda del provider
+1. Copia il file nella posizione corretta:
+   ```bash
+   mkdir -p .github/workflows
+   cp examples/generate-agents-md.yml .github/workflows/
+   ```
+2. Vai su **Settings → Secrets and variables → Actions** nel tuo repo GitHub
+3. Aggiungi il secret `OPENAI_API_KEY` (oppure `ANTHROPIC_API_KEY` se usi Anthropic)
+4. _(Opzionale)_ Crea una variabile `AGENTS_PROVIDER` con valore `openai` o `anthropic` (default: `openai`)
+5. Esegui il workflow dalla tab **Actions → Generate AGENTS.md → Run workflow**
 
-Questa configurazione aiuta a evitare loop di commit automatici e mantiene l'automazione sotto controllo.
+Il workflow include un check automatico: se la API key non è configurata, l'errore spiega esattamente cosa fare.
 
 ## Roadmap
 
 - [ ] Supporto provider Google Gemini
-- [ ] Aggiungere modalità `--update` per AGENTS.md esistenti
-- [ ] Fornire un GitHub Action workflow
+- [x] Modalità `--update` per AGENTS.md esistenti
+- [x] Workflow GitHub Actions di esempio
 - [ ] Supportare output multilingua
 - [ ] Aggiungere una CLI interattiva
 
